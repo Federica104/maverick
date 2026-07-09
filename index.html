@@ -1,0 +1,846 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Maverick ✈️💥</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0b1e3d">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Maverick">
+<script>
+// registra il service worker solo quando il gioco è servito da un sito (non da file locale o anteprima)
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  });
+}
+</script>
+<style>
+  :root{
+    --cielo-alto:#0b1e3d;
+    --cielo-basso:#1c4a7a;
+    --tramonto:#ff9e4a;
+    --fuoco:#ff4d2e;
+    --oro:#ffd166;
+    --carta:#fdf6e3;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{height:100%;overflow:hidden;touch-action:manipulation;}
+  body{
+    font-family:'Trebuchet MS','Segoe UI',sans-serif;
+    background:linear-gradient(180deg,var(--cielo-alto) 0%,var(--cielo-basso) 55%,#8a4a6b 85%,var(--tramonto) 100%);
+    user-select:none;-webkit-user-select:none;
+    position:relative;
+    transition:background 1.2s ease;
+  }
+  /* gradienti dei cieli per ogni scena */
+  body.scena-deserto{background:linear-gradient(180deg,#3a1c5a 0%,#a83f2e 60%,#e8853a 100%);}
+  body.scena-oceano{background:linear-gradient(180deg,#020b1c 0%,#0a2342 60%,#0f3a5f 100%);}
+  body.scena-montagne{background:linear-gradient(180deg,#25355c 0%,#5a7aa8 55%,#d98a9a 100%);}
+  body.scena-spazio{background:linear-gradient(180deg,#05030f 0%,#140b2e 60%,#2a1a4a 100%);}
+  body.scena-spazio .nuvola{opacity:0;}
+
+  /* sfondo illustrato */
+  #sfondo{position:absolute;inset:0;z-index:0;pointer-events:none;overflow:hidden;}
+  #sfondo svg{position:absolute;inset:0;width:100%;height:100%;display:block;}
+  #sfondo.cambia{animation:dissolvenza .9s ease;}
+  @keyframes dissolvenza{
+    0%{opacity:1;}40%{opacity:0;}100%{opacity:1;}
+  }
+
+  /* annuncio di livello */
+  #livello-flash{
+    position:absolute;top:35%;left:50%;transform:translate(-50%,-50%) scale(.8);
+    z-index:60;pointer-events:none;opacity:0;
+    color:var(--carta);font-weight:900;font-size:clamp(26px,8vw,48px);
+    text-shadow:0 4px 0 var(--fuoco),0 8px 20px rgba(0,0,0,.6);
+    transition:opacity .3s,transform .3s;
+  }
+  #livello-flash.visibile{opacity:1;transform:translate(-50%,-50%) scale(1);}
+  /* nuvole di sfondo */
+  .nuvola{
+    position:absolute;font-size:60px;opacity:.25;pointer-events:none;
+    animation:deriva linear infinite;
+  }
+  @keyframes deriva{
+    from{transform:translateX(-120px);}
+    to{transform:translateX(110vw);}
+  }
+
+  /* HUD */
+  #hud{
+    position:absolute;top:0;left:0;right:0;
+    display:flex;justify-content:space-between;align-items:center;
+    padding:14px 18px;z-index:50;pointer-events:none;
+  }
+  .hud-box{
+    background:rgba(11,30,61,.65);border:2px solid rgba(255,209,102,.5);
+    border-radius:14px;padding:8px 16px;color:var(--carta);
+    font-weight:bold;font-size:clamp(15px,4vw,22px);
+    backdrop-filter:blur(4px);
+  }
+  #punteggio{color:var(--oro);}
+  #vite{letter-spacing:2px;}
+  #combo{
+    position:absolute;top:64px;left:50%;transform:translateX(-50%);
+    color:var(--oro);font-size:clamp(14px,3.5vw,18px);font-weight:bold;
+    text-shadow:0 2px 6px rgba(0,0,0,.6);opacity:0;transition:opacity .2s;
+    z-index:50;pointer-events:none;
+  }
+
+  /* aerei */
+  .aereo{
+    position:absolute;cursor:crosshair;z-index:10;
+    font-size:var(--dim,54px);line-height:1;
+    filter:drop-shadow(0 4px 6px rgba(0,0,0,.35));
+    will-change:transform;
+    padding:10px; /* area di tocco più generosa */
+  }
+  .aereo.colpito{pointer-events:none;}
+
+  /* esplosione */
+  .esplosione{
+    position:absolute;z-index:20;pointer-events:none;
+    font-size:64px;line-height:1;
+    animation:boom .55s ease-out forwards;
+  }
+  @keyframes boom{
+    0%{transform:scale(.3) rotate(-10deg);opacity:1;}
+    60%{transform:scale(1.5) rotate(8deg);opacity:1;}
+    100%{transform:scale(2.1) rotate(15deg);opacity:0;}
+  }
+  .scheggia{
+    position:absolute;z-index:19;pointer-events:none;
+    width:8px;height:8px;border-radius:50%;
+    animation:vola .6s ease-out forwards;
+  }
+  @keyframes vola{
+    to{transform:translate(var(--dx),var(--dy)) scale(.2);opacity:0;}
+  }
+  .punti-volanti{
+    position:absolute;z-index:30;pointer-events:none;
+    color:var(--oro);font-weight:bold;font-size:26px;
+    text-shadow:0 2px 4px rgba(0,0,0,.7);
+    animation:sali .8s ease-out forwards;
+  }
+  @keyframes sali{
+    to{transform:translateY(-70px);opacity:0;}
+  }
+
+  /* schermate */
+  .schermata{
+    position:absolute;inset:0;z-index:100;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:20px;text-align:center;padding:24px;
+    background:rgba(11,30,61,.82);backdrop-filter:blur(6px);
+    color:var(--carta);
+  }
+  .schermata.nascosta{display:none;}
+  .titolo{
+    font-size:clamp(34px,9vw,64px);font-weight:900;color:var(--oro);
+    text-shadow:0 4px 0 var(--fuoco),0 8px 20px rgba(0,0,0,.5);
+    transform:rotate(-2deg);
+  }
+  .sottotitolo{font-size:clamp(15px,4vw,20px);max-width:420px;line-height:1.5;opacity:.9;}
+  .bottone{
+    font-family:inherit;font-size:clamp(18px,5vw,26px);font-weight:900;
+    padding:16px 42px;border:none;border-radius:50px;cursor:pointer;
+    background:linear-gradient(180deg,var(--oro),var(--tramonto));
+    color:var(--cielo-alto);
+    box-shadow:0 6px 0 #c96a1e,0 10px 24px rgba(0,0,0,.4);
+    transition:transform .1s,box-shadow .1s;
+  }
+  .bottone:active{transform:translateY(4px);box-shadow:0 2px 0 #c96a1e;}
+  .bottone.secondario{
+    background:transparent;color:var(--carta);
+    border:2px solid rgba(253,246,227,.5);box-shadow:none;
+    font-size:clamp(14px,4vw,18px);padding:12px 28px;
+  }
+  #punteggio-finale{font-size:clamp(50px,14vw,96px);font-weight:900;color:var(--oro);
+    text-shadow:0 4px 12px rgba(0,0,0,.5);}
+  #record{font-size:clamp(14px,4vw,18px);color:var(--tramonto);font-weight:bold;}
+  #esito-condivisione{font-size:14px;opacity:.8;min-height:18px;}
+
+  /* registrazione */
+  #registrazione{display:flex;flex-direction:column;align-items:center;gap:14px;width:100%;max-width:380px;}
+  #nome{
+    width:100%;padding:14px 18px;border-radius:14px;border:2px solid rgba(255,209,102,.5);
+    background:rgba(11,30,61,.6);color:var(--carta);font-family:inherit;
+    font-size:17px;font-weight:bold;text-align:center;outline:none;
+  }
+  #nome:focus{border-color:var(--oro);}
+  #nome::placeholder{color:rgba(253,246,227,.45);font-weight:normal;}
+  .squadre{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;}
+  .squadra{
+    font-family:inherit;font-size:15px;font-weight:bold;cursor:pointer;
+    padding:10px 14px;border-radius:12px;color:var(--carta);
+    background:rgba(11,30,61,.6);border:2px solid rgba(253,246,227,.25);
+    transition:transform .1s,border-color .1s;
+  }
+  .squadra.scelta{border-color:var(--oro);background:rgba(255,209,102,.18);transform:scale(1.05);}
+  .nota{font-size:12px;opacity:.65;max-width:340px;line-height:1.4;}
+  #profilo-attuale{font-size:clamp(15px,4vw,18px);}
+  .link{background:none;border:none;color:var(--oro);text-decoration:underline;
+    cursor:pointer;font-family:inherit;font-size:14px;}
+  #errore-registrazione{color:var(--fuoco);font-size:14px;font-weight:bold;min-height:18px;}
+
+  /* classifica */
+  #pannello-classifica{
+    width:100%;max-width:420px;max-height:52vh;overflow-y:auto;
+    background:rgba(11,30,61,.6);border:2px solid rgba(255,209,102,.4);
+    border-radius:16px;padding:12px;
+  }
+  .tab-gruppo{display:flex;gap:8px;}
+  .tab{
+    font-family:inherit;font-size:15px;font-weight:bold;cursor:pointer;
+    padding:10px 20px;border-radius:12px;color:var(--carta);
+    background:rgba(11,30,61,.6);border:2px solid rgba(253,246,227,.25);
+  }
+  .tab.attiva{border-color:var(--oro);background:rgba(255,209,102,.18);}
+  .riga{
+    display:flex;align-items:center;gap:10px;
+    padding:9px 10px;border-radius:10px;font-size:15px;text-align:left;
+  }
+  .riga:nth-child(odd){background:rgba(253,246,227,.06);}
+  .riga .pos{width:28px;font-weight:900;color:var(--oro);flex-shrink:0;}
+  .riga .chi{flex:1;font-weight:bold;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .riga .extra{font-size:12px;opacity:.7;font-weight:normal;}
+  .riga .pts{font-weight:900;color:var(--oro);}
+  .riga.mia{outline:2px solid var(--oro);}
+</style>
+</head>
+<body>
+
+<div id="sfondo"></div>
+<div id="livello-flash"></div>
+
+<div id="hud" hidden>
+  <div class="hud-box" id="punteggio">0</div>
+  <div class="hud-box" id="vite">❤️❤️❤️</div>
+</div>
+<div id="combo"></div>
+
+<!-- Schermata iniziale -->
+<div class="schermata" id="inizio">
+  <div class="titolo">MAVERICK</div>
+  <div style="font-size:56px">✈️ 💥</div>
+  <div class="sottotitolo">Tocca gli aerei prima che attraversino il cielo!<br>
+  Ogni aereo che scappa ti costa una vita. Più vai avanti, più diventano veloci…</div>
+
+  <div id="registrazione" hidden>
+    <input id="nome" maxlength="15" placeholder="Il tuo nome di battaglia" autocomplete="off">
+    <div class="squadre" id="scelta-squadre"></div>
+    <div id="errore-registrazione"></div>
+    <div class="nota">Nome, squadra e miglior punteggio compariranno nella classifica, visibile a tutti i giocatori.</div>
+  </div>
+  <div id="profilo-attuale" hidden></div>
+
+  <button class="bottone" id="btn-gioca">GIOCA</button>
+  <button class="bottone secondario" id="btn-classifica-home">🏆 Classifica</button>
+</div>
+
+<!-- Schermata classifica -->
+<div class="schermata nascosta" id="classifica">
+  <div class="titolo" style="font-size:clamp(26px,7vw,44px)">🏆 CLASSIFICA</div>
+  <div class="tab-gruppo">
+    <button class="tab attiva" id="tab-piloti">Piloti</button>
+    <button class="tab" id="tab-squadre">Squadre</button>
+  </div>
+  <div id="pannello-classifica">Caricamento…</div>
+  <button class="bottone secondario" id="btn-chiudi-classifica">← Indietro</button>
+</div>
+
+<!-- Schermata game over -->
+<div class="schermata nascosta" id="fine">
+  <div class="titolo">GAME OVER</div>
+  <div class="sottotitolo">Aerei abbattuti</div>
+  <div id="punteggio-finale">0</div>
+  <div id="record"></div>
+  <div id="stato-salvataggio" style="font-size:14px;opacity:.85;min-height:18px;"></div>
+  <button class="bottone" id="btn-rigioca">RIGIOCA</button>
+  <button class="bottone secondario" id="btn-classifica-fine">🏆 Classifica</button>
+  <button class="bottone secondario" id="btn-condividi">📤 Condividi il punteggio</button>
+  <div id="esito-condivisione"></div>
+</div>
+
+<script>
+(() => {
+  const corpo = document.body;
+  const hud = document.getElementById('hud');
+  const elPunteggio = document.getElementById('punteggio');
+  const elVite = document.getElementById('vite');
+  const elCombo = document.getElementById('combo');
+  const schInizio = document.getElementById('inizio');
+  const schFine = document.getElementById('fine');
+  const elFinale = document.getElementById('punteggio-finale');
+  const elRecord = document.getElementById('record');
+  const elEsito = document.getElementById('esito-condivisione');
+  const elSfondo = document.getElementById('sfondo');
+  const elFlash = document.getElementById('livello-flash');
+  const elRegistrazione = document.getElementById('registrazione');
+  const elNome = document.getElementById('nome');
+  const elSquadre = document.getElementById('scelta-squadre');
+  const elErroreReg = document.getElementById('errore-registrazione');
+  const elProfiloAttuale = document.getElementById('profilo-attuale');
+  const schClassifica = document.getElementById('classifica');
+  const elPannello = document.getElementById('pannello-classifica');
+  const elSalvataggio = document.getElementById('stato-salvataggio');
+
+  // ---- memoria: condivisa (artifact pubblicato) o locale (file scaricato) ----
+  const memoriaRAM = {};
+  const magazzino = (() => {
+    if (typeof window.storage !== 'undefined' && window.storage){
+      return {
+        condiviso: true,
+        async leggi(chiave, pubblico){
+          try{
+            const r = await window.storage.get(chiave, !!pubblico);
+            return r && r.value ? JSON.parse(r.value) : null;
+          }catch(e){ return null; }
+        },
+        async scrivi(chiave, valore, pubblico){
+          try{
+            await window.storage.set(chiave, JSON.stringify(valore), !!pubblico);
+            return true;
+          }catch(e){ return false; }
+        }
+      };
+    }
+    // fallback per il file aperto in locale: prova la memoria del browser, altrimenti solo sessione
+    let deposito = null;
+    try{
+      window.localStorage.setItem('__prova','1');
+      window.localStorage.removeItem('__prova');
+      deposito = window.localStorage;
+    }catch(e){ deposito = null; }
+    return {
+      condiviso: false,
+      async leggi(chiave){
+        try{
+          if(deposito){ const v = deposito.getItem('caccia_'+chiave); return v ? JSON.parse(v) : null; }
+        }catch(e){}
+        return memoriaRAM[chiave] ?? null;
+      },
+      async scrivi(chiave, valore){
+        try{
+          if(deposito){ deposito.setItem('caccia_'+chiave, JSON.stringify(valore)); return true; }
+        }catch(e){}
+        memoriaRAM[chiave] = valore;
+        return true;
+      }
+    };
+  })();
+
+  // ---- squadre e profilo ----
+  const SQUADRE = [
+    {id:'aquile', nome:'Aquile',  emoji:'🦅'},
+    {id:'lupi',   nome:'Lupi',    emoji:'🐺'},
+    {id:'draghi', nome:'Draghi',  emoji:'🐉'},
+    {id:'squali', nome:'Squali',  emoji:'🦈'}
+  ];
+  let profilo = null;        // {nome, team}
+  let squadraScelta = null;
+
+  SQUADRE.forEach(s => {
+    const b = document.createElement('button');
+    b.className = 'squadra';
+    b.textContent = s.emoji + ' ' + s.nome;
+    b.addEventListener('click', () => {
+      squadraScelta = s.id;
+      elSquadre.querySelectorAll('.squadra').forEach(x=>x.classList.remove('scelta'));
+      b.classList.add('scelta');
+      elErroreReg.textContent = '';
+    });
+    elSquadre.appendChild(b);
+  });
+
+  function squadraDi(id){ return SQUADRE.find(s=>s.id===id) || {nome:'?', emoji:'❓'}; }
+
+  function mostraProfilo(){
+    if(profilo){
+      const s = squadraDi(profilo.team);
+      elRegistrazione.hidden = true;
+      elProfiloAttuale.hidden = false;
+      elProfiloAttuale.innerHTML = 'Pilota: <b>'+profilo.nome+'</b> · Squadra '+s.emoji+' '+s.nome+
+        ' <button class="link" id="btn-cambia">cambia</button>';
+      document.getElementById('btn-cambia').addEventListener('click', () => {
+        profilo = null;
+        magazzino.scrivi('profilo', null, false);
+        elNome.value = ''; squadraScelta = null;
+        elSquadre.querySelectorAll('.squadra').forEach(x=>x.classList.remove('scelta'));
+        mostraProfilo();
+      });
+    } else {
+      elRegistrazione.hidden = false;
+      elProfiloAttuale.hidden = true;
+    }
+  }
+
+  async function caricaProfilo(){
+    profilo = await magazzino.leggi('profilo', false);
+    mostraProfilo();
+  }
+
+  function nomePulito(){
+    return elNome.value.trim().replace(/\s+/g,' ').slice(0,15);
+  }
+
+  // ---- classifica ----
+  async function salvaPunteggio(punti){
+    if(!profilo || punti <= 0){ elSalvataggio.textContent=''; return; }
+    elSalvataggio.textContent = 'Salvataggio in classifica…';
+    const dati = (await magazzino.leggi('classifica', true)) || {giocatori:{}};
+    const g = dati.giocatori[profilo.nome];
+    if(!g || punti > g.punti){
+      dati.giocatori[profilo.nome] = {punti:punti, team:profilo.team};
+      const ok = await magazzino.scrivi('classifica', dati, true);
+      elSalvataggio.textContent = ok
+        ? (magazzino.condiviso ? '✅ Salvato nella classifica globale!' : '✅ Salvato nella classifica di questo dispositivo')
+        : '⚠️ Salvataggio non riuscito, riprova';
+    } else {
+      elSalvataggio.textContent = 'Il tuo record in classifica resta ' + g.punti;
+    }
+  }
+
+  let tabAttiva = 'piloti';
+  async function mostraClassifica(){
+    schClassifica.classList.remove('nascosta');
+    elPannello.textContent = 'Caricamento…';
+    const dati = (await magazzino.leggi('classifica', true)) || {giocatori:{}};
+    const voci = Object.entries(dati.giocatori); // [nome, {punti, team}]
+    if(voci.length === 0){
+      elPannello.innerHTML = '<div style="padding:20px">Ancora nessun punteggio.<br>Gioca una partita e sarai il primo! ✈️</div>';
+      return;
+    }
+    let righe = '';
+    if(tabAttiva === 'piloti'){
+      voci.sort((a,b)=>b[1].punti-a[1].punti);
+      voci.slice(0,20).forEach(([nome,g],i)=>{
+        const s = squadraDi(g.team);
+        const mia = profilo && nome === profilo.nome ? ' mia' : '';
+        righe += '<div class="riga'+mia+'"><span class="pos">'+(i+1)+'</span>'+
+          '<span class="chi">'+nome+' <span class="extra">'+s.emoji+'</span></span>'+
+          '<span class="pts">'+g.punti+'</span></div>';
+      });
+    } else {
+      const totali = {};
+      voci.forEach(([,g])=>{
+        if(!totali[g.team]) totali[g.team] = {punti:0, membri:0};
+        totali[g.team].punti += g.punti;
+        totali[g.team].membri++;
+      });
+      const lista = Object.entries(totali).sort((a,b)=>b[1].punti-a[1].punti);
+      lista.forEach(([id,t],i)=>{
+        const s = squadraDi(id);
+        const mia = profilo && profilo.team === id ? ' mia' : '';
+        righe += '<div class="riga'+mia+'"><span class="pos">'+(i+1)+'</span>'+
+          '<span class="chi">'+s.emoji+' '+s.nome+' <span class="extra">'+t.membri+
+          (t.membri===1?' pilota':' piloti')+'</span></span>'+
+          '<span class="pts">'+t.punti+'</span></div>';
+      });
+    }
+    elPannello.innerHTML = righe;
+  }
+
+  document.getElementById('tab-piloti').addEventListener('click', function(){
+    tabAttiva='piloti';
+    this.classList.add('attiva');
+    document.getElementById('tab-squadre').classList.remove('attiva');
+    mostraClassifica();
+  });
+  document.getElementById('tab-squadre').addEventListener('click', function(){
+    tabAttiva='squadre';
+    this.classList.add('attiva');
+    document.getElementById('tab-piloti').classList.remove('attiva');
+    mostraClassifica();
+  });
+  document.getElementById('btn-classifica-home').addEventListener('click', mostraClassifica);
+  document.getElementById('btn-classifica-fine').addEventListener('click', mostraClassifica);
+  document.getElementById('btn-chiudi-classifica').addEventListener('click', ()=>{
+    schClassifica.classList.add('nascosta');
+  });
+
+  // ---- scene di sfondo (tutte città e luoghi immaginari) ----
+  const ATTR = 'viewBox="0 0 800 600" preserveAspectRatio="xMidYMax slice" xmlns="http://www.w3.org/2000/svg"';
+  const SCENE = [
+    { nome:'Città al tramonto', classe:'scena-citta', svg:`<svg ${ATTR}>
+      <g fill="#0a1730">
+        <rect x="0" y="430" width="70" height="170"/><rect x="60" y="380" width="55" height="220"/>
+        <rect x="125" y="450" width="80" height="150"/><rect x="215" y="350" width="60" height="250"/>
+        <rect x="285" y="470" width="90" height="130"/><rect x="385" y="400" width="65" height="200"/>
+        <rect x="460" y="330" width="55" height="270"/><rect x="525" y="460" width="85" height="140"/>
+        <rect x="620" y="390" width="60" height="210"/><rect x="690" y="440" width="110" height="160"/>
+        <polygon points="242,350 248,315 254,350"/><polygon points="485,330 490,295 495,330"/>
+      </g>
+      <g fill="#ffd166" opacity=".75">
+        <rect x="20" y="450" width="8" height="10"/><rect x="42" y="480" width="8" height="10"/>
+        <rect x="75" y="400" width="8" height="10"/><rect x="95" y="430" width="8" height="10"/>
+        <rect x="75" y="460" width="8" height="10"/><rect x="230" y="380" width="8" height="10"/>
+        <rect x="250" y="410" width="8" height="10"/><rect x="230" y="440" width="8" height="10"/>
+        <rect x="400" y="420" width="8" height="10"/><rect x="425" y="450" width="8" height="10"/>
+        <rect x="475" y="360" width="8" height="10"/><rect x="495" y="390" width="8" height="10"/>
+        <rect x="475" y="420" width="8" height="10"/><rect x="640" y="410" width="8" height="10"/>
+        <rect x="655" y="440" width="8" height="10"/><rect x="720" y="460" width="8" height="10"/>
+        <rect x="750" y="490" width="8" height="10"/><rect x="150" y="470" width="8" height="10"/>
+        <rect x="320" y="490" width="8" height="10"/><rect x="560" y="480" width="8" height="10"/>
+      </g></svg>` },
+    { nome:'Deserto', classe:'scena-deserto', svg:`<svg ${ATTR}>
+      <circle cx="560" cy="180" r="70" fill="#ffd166" opacity=".25"/>
+      <circle cx="560" cy="180" r="48" fill="#ffd166" opacity=".9"/>
+      <path d="M0,470 Q200,400 420,465 T800,440 V600 H0 Z" fill="#b5651d"/>
+      <path d="M0,520 Q260,460 500,525 T800,505 V600 H0 Z" fill="#8f4a12"/>
+      <g fill="#5c3009">
+        <rect x="140" y="455" width="10" height="45" rx="5"/>
+        <rect x="128" y="462" width="10" height="20" rx="5" transform="rotate(-20 133 472)"/>
+        <rect x="152" y="458" width="10" height="22" rx="5" transform="rotate(20 157 469)"/>
+        <rect x="660" y="490" width="9" height="40" rx="4"/>
+      </g></svg>` },
+    { nome:'Oceano di notte', classe:'scena-oceano', svg:`<svg ${ATTR}>
+      <g fill="#fdf6e3">
+        <circle cx="120" cy="90" r="2"/><circle cx="300" cy="60" r="1.6"/><circle cx="480" cy="110" r="2"/>
+        <circle cx="700" cy="70" r="1.6"/><circle cx="210" cy="160" r="1.5"/><circle cx="600" cy="150" r="1.8"/>
+        <circle cx="400" cy="40" r="1.5"/><circle cx="60" cy="200" r="1.5"/><circle cx="740" cy="180" r="1.5"/>
+      </g>
+      <circle cx="640" cy="130" r="42" fill="#fdf6e3" opacity=".92"/>
+      <circle cx="626" cy="120" r="8" fill="#0a2342" opacity=".15"/>
+      <circle cx="652" cy="142" r="6" fill="#0a2342" opacity=".12"/>
+      <rect x="0" y="440" width="800" height="160" fill="#06263f"/>
+      <path d="M0,440 Q100,432 200,440 T400,440 T600,440 T800,440 V460 Q700,452 600,460 T400,460 T200,460 T0,460 Z" fill="#0f4a72" opacity=".8"/>
+      <g stroke="#fdf6e3" stroke-width="3" opacity=".35" stroke-linecap="round">
+        <line x1="615" y1="475" x2="665" y2="475"/><line x1="625" y1="500" x2="658" y2="500"/>
+        <line x1="632" y1="525" x2="650" y2="525"/>
+      </g>
+      <path d="M60,440 Q110,385 180,440 Z" fill="#04182b"/>
+      <path d="M118,408 q4,-26 2,-34 M120,374 q-14,4 -20,-4 M120,374 q12,6 20,0 M120,374 q0,-10 6,-14" stroke="#04182b" stroke-width="5" fill="none" stroke-linecap="round"/></svg>` },
+    { nome:'Montagne', classe:'scena-montagne', svg:`<svg ${ATTR}>
+      <polygon points="-40,600 180,300 400,600" fill="#2c3e63"/>
+      <polygon points="180,300 132,365 160,358 185,372 214,360 228,365" fill="#eef4fa"/>
+      <polygon points="260,600 480,250 720,600" fill="#3a5080"/>
+      <polygon points="480,250 432,320 460,312 485,328 512,315 528,322" fill="#eef4fa"/>
+      <polygon points="560,600 720,380 880,600" fill="#2c3e63"/>
+      <polygon points="720,380 688,428 708,422 726,434 748,424" fill="#eef4fa"/>
+      <rect x="0" y="545" width="800" height="55" fill="#1f2c4a"/>
+      <g fill="#152238">
+        <polygon points="100,545 115,505 130,545"/><polygon points="130,545 145,510 160,545"/>
+        <polygon points="620,545 635,508 650,545"/><polygon points="655,545 668,515 681,545"/>
+      </g></svg>` },
+    { nome:'Spazio', classe:'scena-spazio', svg:`<svg ${ATTR}>
+      <g fill="#fdf6e3">
+        <circle cx="80" cy="80" r="2"/><circle cx="240" cy="140" r="1.5"/><circle cx="410" cy="60" r="2"/>
+        <circle cx="560" cy="180" r="1.5"/><circle cx="720" cy="90" r="2"/><circle cx="150" cy="240" r="1.5"/>
+        <circle cx="330" cy="200" r="1.8"/><circle cx="640" cy="260" r="1.5"/><circle cx="500" cy="300" r="1.5"/>
+        <circle cx="60" cy="360" r="1.5"/><circle cx="760" cy="340" r="1.8"/><circle cx="280" cy="330" r="1.4"/>
+      </g>
+      <circle cx="620" cy="150" r="52" fill="#e07b4f"/>
+      <ellipse cx="620" cy="150" rx="86" ry="18" fill="none" stroke="#ffd166" stroke-width="7" opacity=".85" transform="rotate(-18 620 150)"/>
+      <circle cx="150" cy="120" r="26" fill="#7ec8a9"/>
+      <circle cx="141" cy="112" r="7" fill="#5aa085"/>
+      <path d="M0,520 Q140,485 280,515 T560,510 T800,520 V600 H0 Z" fill="#3d3554"/>
+      <g fill="#2a2440">
+        <ellipse cx="180" cy="545" rx="30" ry="11"/><ellipse cx="430" cy="560" rx="22" ry="8"/>
+        <ellipse cx="640" cy="548" rx="34" ry="12"/>
+      </g></svg>` }
+  ];
+
+  function impostaScena(liv, silenziosa){
+    const scena = SCENE[(liv-1) % SCENE.length];
+    document.body.className = scena.classe;
+    if(silenziosa){
+      elSfondo.innerHTML = scena.svg;
+      return;
+    }
+    elSfondo.classList.remove('cambia');
+    void elSfondo.offsetWidth; // riavvia l'animazione
+    elSfondo.classList.add('cambia');
+    setTimeout(()=>{ elSfondo.innerHTML = scena.svg; }, 360);
+    // annuncio
+    elFlash.textContent = 'Livello ' + liv + ' · ' + scena.nome;
+    elFlash.classList.add('visibile');
+    clearTimeout(elFlash._t);
+    elFlash._t = setTimeout(()=>elFlash.classList.remove('visibile'), 1400);
+  }
+
+  let punteggio = 0, vite = 3, inGioco = false;
+  let combo = 0, ultimoColpo = 0;
+  let livello = 1, timerSpawn = null;
+  let record = 0;
+  let aereiAttivi = new Set();
+
+  // ---- audio (sintetizzato, nessun file esterno) ----
+  let ctxAudio = null;
+  function suonoBoom(){
+    try{
+      if(!ctxAudio) ctxAudio = new (window.AudioContext||window.webkitAudioContext)();
+      const t = ctxAudio.currentTime;
+      // rumore per l'esplosione
+      const buf = ctxAudio.createBuffer(1, ctxAudio.sampleRate*0.4, ctxAudio.sampleRate);
+      const dati = buf.getChannelData(0);
+      for(let i=0;i<dati.length;i++) dati[i] = (Math.random()*2-1)*Math.pow(1-i/dati.length,2);
+      const src = ctxAudio.createBufferSource(); src.buffer = buf;
+      const filtro = ctxAudio.createBiquadFilter();
+      filtro.type='lowpass'; filtro.frequency.setValueAtTime(900,t);
+      filtro.frequency.exponentialRampToValueAtTime(80,t+0.35);
+      const gain = ctxAudio.createGain();
+      gain.gain.setValueAtTime(0.5,t);
+      gain.gain.exponentialRampToValueAtTime(0.001,t+0.4);
+      src.connect(filtro).connect(gain).connect(ctxAudio.destination);
+      src.start(t);
+      // tonfo grave
+      const osc = ctxAudio.createOscillator();
+      osc.frequency.setValueAtTime(150,t);
+      osc.frequency.exponentialRampToValueAtTime(40,t+0.3);
+      const g2 = ctxAudio.createGain();
+      g2.gain.setValueAtTime(0.4,t);
+      g2.gain.exponentialRampToValueAtTime(0.001,t+0.3);
+      osc.connect(g2).connect(ctxAudio.destination);
+      osc.start(t); osc.stop(t+0.32);
+    }catch(e){}
+  }
+
+  // ---- nuvole decorative ----
+  for(let i=0;i<5;i++){
+    const n = document.createElement('div');
+    n.className='nuvola'; n.textContent='☁️';
+    n.style.top = (5+Math.random()*70)+'%';
+    n.style.fontSize = (40+Math.random()*50)+'px';
+    n.style.animationDuration = (40+Math.random()*50)+'s';
+    n.style.animationDelay = (-Math.random()*60)+'s';
+    corpo.appendChild(n);
+  }
+
+  function aggiornaHud(){
+    elPunteggio.textContent = punteggio;
+    elVite.textContent = '❤️'.repeat(Math.max(0,vite)) + '🖤'.repeat(3-Math.max(0,vite));
+  }
+
+  function mostraCombo(){
+    if(combo >= 2){
+      elCombo.textContent = 'COMBO x' + combo + '!';
+      elCombo.style.opacity = 1;
+      clearTimeout(elCombo._t);
+      elCombo._t = setTimeout(()=>elCombo.style.opacity=0, 900);
+    }
+  }
+
+  // ---- creazione aereo ----
+  const EMOJI = ['✈️','🛩️','🛫','🛬'];
+  function creaAereo(){
+    if(!inGioco) return;
+    const a = document.createElement('div');
+    a.className='aereo';
+    a.textContent = EMOJI[Math.floor(Math.random()*EMOJI.length)];
+
+    const daSinistra = Math.random() < .5;
+    const dim = 40 + Math.random()*34;         // dimensione variabile
+    a.style.setProperty('--dim', dim+'px');
+    const y0 = 8 + Math.random()*62;            // % altezza di partenza
+    const durataBase = Math.max(2.2, 7.5 - livello*0.55);
+    const durata = durataBase * (0.75 + Math.random()*0.5);
+    const oscill = 20 + Math.random()*50;       // ondeggiamento verticale in px
+
+    if(!daSinistra) a.style.transform = 'scaleX(-1)';
+    corpo.appendChild(a);
+    aereiAttivi.add(a);
+
+    const larghezza = window.innerWidth, altezza = window.innerHeight;
+    const partenzaX = daSinistra ? -90 : larghezza + 90;
+    const arrivoX   = daSinistra ? larghezza + 90 : -90;
+    const partenzaT = performance.now();
+    const fase = Math.random()*Math.PI*2;
+
+    function passo(t){
+      if(!aereiAttivi.has(a)) return;
+      const p = (t - partenzaT) / (durata*1000);
+      if(p >= 1){
+        // scappato!
+        rimuoviAereo(a);
+        if(inGioco){
+          vite--; aggiornaHud();
+          combo = 0;
+          if(vite <= 0) fineGioco();
+        }
+        return;
+      }
+      const x = partenzaX + (arrivoX - partenzaX)*p;
+      const y = altezza*(y0/100) + Math.sin(p*Math.PI*2 + fase)*oscill;
+      a.style.left = x+'px';
+      a.style.top = y+'px';
+      a._x = x; a._y = y;
+      requestAnimationFrame(passo);
+    }
+    requestAnimationFrame(passo);
+
+    a.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if(!inGioco || a.classList.contains('colpito')) return;
+      a.classList.add('colpito');
+      colpisci(a, dim);
+    });
+  }
+
+  function rimuoviAereo(a){
+    aereiAttivi.delete(a);
+    a.remove();
+  }
+
+  // ---- esplosione ----
+  function colpisci(a, dim){
+    const x = a._x || parseFloat(a.style.left);
+    const y = a._y || parseFloat(a.style.top);
+    rimuoviAereo(a);
+    suonoBoom();
+
+    // combo: colpi ravvicinati entro 1.2s
+    const ora = performance.now();
+    combo = (ora - ultimoColpo < 1200) ? combo+1 : 1;
+    ultimoColpo = ora;
+    mostraCombo();
+
+    // punti: aerei più piccoli valgono di più, la combo moltiplica
+    const base = dim < 50 ? 20 : 10;
+    const guadagno = base * Math.max(1, combo);
+    punteggio += guadagno;
+    aggiornaHud();
+
+    // livello ogni 100 punti
+    const nuovoLivello = 1 + Math.floor(punteggio/100);
+    if(nuovoLivello !== livello){
+      livello = nuovoLivello;
+      impostaScena(livello, false);
+      riavviaSpawn();
+    }
+
+    // emoji esplosione
+    const boom = document.createElement('div');
+    boom.className='esplosione'; boom.textContent='💥';
+    boom.style.left = (x-8)+'px'; boom.style.top = (y-8)+'px';
+    corpo.appendChild(boom);
+    setTimeout(()=>boom.remove(), 600);
+
+    // schegge colorate
+    const colori = ['#ff4d2e','#ffd166','#ff9e4a','#fdf6e3'];
+    for(let i=0;i<10;i++){
+      const s = document.createElement('div');
+      s.className='scheggia';
+      s.style.left = (x+dim/2)+'px'; s.style.top = (y+dim/2)+'px';
+      s.style.background = colori[i%colori.length];
+      const ang = Math.random()*Math.PI*2, dist = 40+Math.random()*70;
+      s.style.setProperty('--dx', Math.cos(ang)*dist+'px');
+      s.style.setProperty('--dy', Math.sin(ang)*dist+'px');
+      corpo.appendChild(s);
+      setTimeout(()=>s.remove(), 650);
+    }
+
+    // punti volanti
+    const pt = document.createElement('div');
+    pt.className='punti-volanti';
+    pt.textContent = '+'+guadagno;
+    pt.style.left = x+'px'; pt.style.top = (y-10)+'px';
+    corpo.appendChild(pt);
+    setTimeout(()=>pt.remove(), 850);
+  }
+
+  // ---- spawn ----
+  function riavviaSpawn(){
+    clearInterval(timerSpawn);
+    const intervallo = Math.max(420, 1400 - livello*130);
+    timerSpawn = setInterval(creaAereo, intervallo);
+  }
+
+  // ---- ciclo di gioco ----
+  function avvia(){
+    if(!profilo){
+      const nome = nomePulito();
+      if(!nome){ elErroreReg.textContent = 'Scegli un nome di battaglia!'; elNome.focus(); return; }
+      if(!squadraScelta){ elErroreReg.textContent = 'Scegli una squadra!'; return; }
+      profilo = {nome:nome, team:squadraScelta};
+      magazzino.scrivi('profilo', profilo, false);
+      mostraProfilo();
+    }
+    punteggio = 0; vite = 3; combo = 0; livello = 1;
+    impostaScena(1, true);
+    aereiAttivi.forEach(a=>a.remove()); aereiAttivi.clear();
+    aggiornaHud();
+    schInizio.classList.add('nascosta');
+    schFine.classList.add('nascosta');
+    hud.hidden = false;
+    inGioco = true;
+    creaAereo();
+    riavviaSpawn();
+  }
+
+  function fineGioco(){
+    inGioco = false;
+    clearInterval(timerSpawn);
+    aereiAttivi.forEach(a=>a.remove()); aereiAttivi.clear();
+    hud.hidden = true;
+    elFinale.textContent = punteggio;
+    if(punteggio > record){
+      record = punteggio;
+      elRecord.textContent = '🏆 Nuovo record!';
+    } else {
+      elRecord.textContent = 'Record di questa sessione: ' + record;
+    }
+    elEsito.textContent = '';
+    schFine.classList.remove('nascosta');
+    salvaPunteggio(punteggio);
+  }
+
+  // ---- condivisione ----
+  function copiaLegacy(testo){
+    // funziona anche aprendo il file in locale (file://)
+    const ta = document.createElement('textarea');
+    ta.value = testo;
+    ta.style.position='fixed'; ta.style.opacity='0';
+    document.body.appendChild(ta);
+    ta.focus(); ta.select();
+    let ok = false;
+    try{ ok = document.execCommand('copy'); }catch(e){}
+    ta.remove();
+    return ok;
+  }
+
+  document.getElementById('btn-condividi').addEventListener('click', async () => {
+    const testo = `✈️💥 Ho abbattuto aerei per ${punteggio} punti in Maverick! Riesci a battermi?`;
+
+    // 1) condivisione nativa (solo su https)
+    if(navigator.share){
+      try{
+        await navigator.share({title:'Maverick', text:testo});
+        elEsito.textContent = 'Condiviso! ✅';
+        return;
+      }catch(e){
+        if(e && e.name === 'AbortError'){ elEsito.textContent=''; return; } // annullato dall'utente
+        // altrimenti prova la copia
+      }
+    }
+    // 2) clipboard moderna (solo su https)
+    if(navigator.clipboard && window.isSecureContext){
+      try{
+        await navigator.clipboard.writeText(testo);
+        elEsito.textContent = 'Punteggio copiato negli appunti! 📋';
+        return;
+      }catch(e){}
+    }
+    // 3) copia "vecchio stile" (funziona anche in locale)
+    if(copiaLegacy(testo)){
+      elEsito.textContent = 'Punteggio copiato negli appunti! 📋';
+      return;
+    }
+    // 4) ultima spiaggia: mostra il testo da copiare a mano
+    elEsito.textContent = 'Copia e incolla: ' + testo;
+  });
+
+  document.getElementById('btn-gioca').addEventListener('click', avvia);
+  document.getElementById('btn-rigioca').addEventListener('click', avvia);
+  impostaScena(1, true); // sfondo visibile già nella home
+  caricaProfilo();
+})();
+</script>
+</body>
+</html>
